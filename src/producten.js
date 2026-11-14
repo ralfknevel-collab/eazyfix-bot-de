@@ -27,6 +27,7 @@ const RULES = [
 // vereist (Premium Holzspachtelmasse). Sets bevatten de versterker al, dus die niet.
 const COMPANION_SLUG = 'eazyfix-holzimpraegnierung-mit-zubehoer';
 const NEEDS_VERSTERKER = new Set(['premium-holzspachtelmasse']);
+const GEREEDSCHAP = new Set(['holzfaeule-fraeser', 'feuchtigkeitsmesser']);
 
 // Geef de producttegel(s) terug als [{ name, url }]. Toon ALLEEN een tegel als
 // er precies EEN product geadviseerd wordt: dan is duidelijk wat de klusser
@@ -67,8 +68,12 @@ function productsInText(text) {
   // Primaire producten op volgorde van vermelding (companion telt niet mee).
   // Bij meerdere (bv. "Muurvuller ... niet voor hout, gebruik Houtrotvuller/
   // Houtplamuur") tonen we het EERST genoemde = waar het antwoord echt over gaat.
-  const primary = hits.filter((h) => h.slug !== COMPANION_SLUG).sort((a, b) => a.pos - b.pos);
+  let primary = hits.filter((h) => h.slug !== COMPANION_SLUG).sort((a, b) => a.pos - b.pos);
   if (primary.length === 0) return [];
+  // Gereedschap (frees, vochtmeter) staat in een stappenplan vaak als eerste, maar is niet
+  // het product waar het advies om draait (port eazyfix-bot, review 14-11-2026).
+  const zonderGereedschap = primary.filter((h) => !GEREEDSCHAP.has(h.slug));
+  if (zonderGereedschap.length) primary = zonderGereedschap;
 
   const result = [{ name: primary[0].name, url: primary[0].url }];
   if (NEEDS_VERSTERKER.has(primary[0].slug)) {

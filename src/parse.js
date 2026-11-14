@@ -43,6 +43,21 @@ function stripTags(raw) {
     text = text.slice(0, m.index).trimEnd();
   }
 
+  // Vorm 1b (port eazyfix-bot, review 14-11-2026): dezelfde regels midden in de tekst. Sinds
+  // de keuzeknopjes zet het model de marker ⟦KEUZE⟧ soms ná de tags; dan bleven ze zichtbaar.
+  // Alleen een regel die helemaal uit een geldige tag bestaat wordt weggehaald.
+  text = text.replace(/^[ \t]*(FLOW|PRODUCTS):[ \t]*([^\n]*)$\n?/gim, (regel, key, val) => {
+    if (key.toUpperCase() === 'FLOW') {
+      const f = normaliseFlow(val);
+      if (!f) return regel;
+      if (!flow) flow = f;
+      return '';
+    }
+    if (val.trim() !== '' && (!/^[\d,\s]+$/.test(val) || !/\d/.test(val))) return regel;
+    if (productIds.length === 0) productIds = parseProductIds(val);
+    return '';
+  });
+
   // Vorm 2: gelekte parenthese-tag, bijv "(flow: houtrot · producten: 1, 5)".
   // Waar dan ook in de tekst; NL "producten" of EN "products".
   text = text.replace(/\(\s*flow:[^)]*\)/gi, (match) => {

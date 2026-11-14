@@ -78,6 +78,8 @@ function parseDiagnose(text) {
     // is_hout ontbreekt bij oude antwoorden: dan standaard true (geen valse afwijzing).
     isHout: typeof obj.is_hout === 'boolean' ? obj.is_hout : true,
     isProduct,
+    // Ontbreekt het veld (oud antwoord), dan standaard true: nooit echte schade wegwuiven.
+    schadeZichtbaar: obj.schade_zichtbaar !== false,
     materiaal: typeof obj.materiaal === 'string' ? obj.materiaal : '',
     redenOnduidelijk: typeof obj.reden_onduidelijk === 'string' ? obj.reden_onduidelijk : '',
     schadeType: typeof obj.schade_type === 'string' ? obj.schade_type : '',
@@ -125,24 +127,41 @@ function buildDiagnosePrompt({ continuity = '', caption = '' } = {}) {
 // Kort, vriendelijk antwoord dat om een betere foto vraagt bij een onduidelijke
 // foto. Geen gok over de schade.
 function unclearReply(diagnose) {
-  const reden = diagnose && diagnose.redenOnduidelijk ? diagnose.redenOnduidelijk.trim() : '';
+  // De reden komt van het model: maak er één nette bijzin van (geen punt aan het eind),
+  // anders krijgt de klant twee punten achter elkaar (port eazyfix-bot, review 14-11-2026).
+  let reden = diagnose && diagnose.redenOnduidelijk ? diagnose.redenOnduidelijk.trim() : '';
+  reden = reden.replace(/[.\s]+$/, '');
   if (reden) {
-    return `Auf diesem Foto kann ich den Schaden noch nicht gut einschätzen: ${reden}. Schick gerne ein neues Foto, dann schaue ich es mir noch einmal an.`;
+    return `Ich kann den Schaden auf diesem Foto noch nicht gut sehen: ${reden}. Schickst du noch eins? Am besten aus der Nähe und bei Tageslicht.`;
   }
-  return 'Auf diesem Foto kann ich den Schaden noch nicht gut einschätzen. Schick gerne ein scharfes Foto aus der Nähe, frontal und bei gutem Tageslicht, dann schaue ich es mir noch einmal an.';
+  return 'Ich kann den Schaden auf diesem Foto noch nicht gut sehen. Schickst du ein scharfes Foto aus der Nähe, bei Tageslicht? Dann schaue ich noch einmal.';
+}
+
+// Antwort, wenn das Foto scharf ist, aber kein Schaden darauf zu sehen ist. Ohne diese
+// Route erfand Pass 2 einen Schaden auf heilem Holz (port eazyfix-bot, review 14-11-2026).
+function geenSchadeReply(aantal = 1) {
+  const waar = aantal > 1 ? 'Auf deinen Fotos' : 'Auf diesem Foto';
+  return `${waar} sehe ich keinen Schaden. Sitzt die Stelle woanders, oder siehst du etwas, das mir entgeht? Dann schick ein Foto aus der Nähe oder beschreib, was dir auffällt.`;
+}
+
+// Video's bij een foto-antwoord: zonder stappen (eerst prikken, vervolgfoto) geen
+// instructievideo's, die lopen op het advies vooruit (port eazyfix-bot kiesFotoVideos; de
+// Duitse site heeft geen video over een deel vervangen, dus dat deel is niet overgenomen).
+function kiesFotoVideos(antwoord, standaard) {
+  if (!/^\s*1\./m.test(String(antwoord || ''))) return [];
+  return standaard || [];
 }
 
 // Reply als de foto duidelijk geen hout is (steen, baksteen, metselwerk, beton,
 // metaal, kunststof). EAZYFIX® is uitsluitend houtherstel, dus geen gok.
-function nietHoutReply(diagnose) {
+function nietHoutReply(diagnose, aantal = 1) {
   let mat = diagnose && diagnose.materiaal ? diagnose.materiaal.trim() : '';
   // Het model zet soms zelf al "kein Holz" in de materiaalomschrijving; strip dat
   // zodat de zin niet "kein Holz und kein Holz" wordt.
   mat = mat.replace(/[\s,;.]*(?:und\s+)?kein Holz\.?\s*$/i, '').replace(/[\s,;.]+$/, '').trim();
-  const watIkZie = mat
-    ? `Auf diesem Foto sehe ich ${mat} und kein Holz.`
-    : 'Auf diesem Foto sehe ich kein Holz.';
-  return `${watIkZie} EAZYFIX® ist auf Holzreparatur spezialisiert, daher kann ich dir für diesen Schaden keinen passenden Rat geben. Geht es doch um Holz, schick eine scharfe Nahaufnahme des Holzteils, dann schaue ich es mir noch einmal an.`;
+  const waar = aantal > 1 ? 'Auf deinen Fotos' : 'Auf deinem Foto';
+  const watIkZie = mat ? `${waar} sehe ich ${mat} und kein Holz.` : `${waar} sehe ich kein Holz.`;
+  return `${watIkZie} Dafür habe ich leider kein passendes Produkt. EAZYFIX® ist für die Holzreparatur und für Risse und Löcher in Wand und Stein da. Hast du so etwas, schick gerne ein Foto.`;
 }
 
 // Bouw de pass-2 analyse-prompt. Puur, zodat het contract testbaar is: één foto
@@ -223,8 +242,9 @@ function analyseFases(diagnose) {
   if (diagnose && !diagnose.duidelijk) return { fases: ['foto', 'schade'], route: 'unclear' };
   if (diagnose && diagnose.isProduct) return { fases: ['foto', 'schade'], route: 'product' };
   if (diagnose && !diagnose.isHout && !isMauerMaterial(diagnose.materiaal)) return { fases: ['foto', 'schade'], route: 'niethout' };
+  if (diagnose.schadeZichtbaar === false) return { fases: ['foto', 'schade'], route: 'geenschade' };
   return { fases: ['foto', 'schade', 'kennisbank', 'advies'], route: 'advies' };
 }
 
-module.exports = { videoQuery, isMauerMaterial, mauerHinweis, parseDiagnose, buildRagQuery, unclearReply, nietHoutReply, buildAnalysisPrompt,
+module.exports = { geenSchadeReply, kiesFotoVideos, videoQuery, isMauerMaterial, mauerHinweis, parseDiagnose, buildRagQuery, unclearReply, nietHoutReply, buildAnalysisPrompt,
   buildDiagnosePrompt, containsDistressSignal, distressReply, analyseFoutReply, analyseFases };

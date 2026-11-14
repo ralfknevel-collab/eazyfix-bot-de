@@ -4,7 +4,7 @@ const path = require('node:path');
 const cors = require('cors');
 const { parseAllowedOrigins, corsOptions, makeLimiters, embedRoute, makeWebTokens, makeDailyCaps, dailyLimitsFromEnv, messageTooLong, MESSAGE_TOO_LONG,
         limitConversation, newChatImages, catchAsyncRoutes, errorHandler, healthRoute, frameGuard } = require('./abuse-guard');
-const { BASE_SYSTEM_PROMPT, IMAGE_ANALYSIS_PROMPT, IMAGE_DIAGNOSE_PROMPT, FOTO_LENGTE_REGEL, KEUZE_REGEL } = require('./persona');
+const { BASE_SYSTEM_PROMPT, IMAGE_ANALYSIS_PROMPT, IMAGE_DIAGNOSE_PROMPT, FOTO_LENGTE_REGEL, FOTO_VIDEO_REGEL, KEUZE_REGEL } = require('./persona');
 const { validateFeedback, feedbackEnabled, saveFeedback, logChat, uploadChatImages, sendTelegramText, validateGesprekFeedback, saveGesprekFeedback } = require('./feedback');
 const { validateLead, nieuwToken, makePhotoGate, leadLimitsFromEnv, saveLead, leadTokenExists, syncPending } = require('./lead');
 const { mailchimpEnabled, syncLead } = require('./mailchimp');
@@ -12,11 +12,14 @@ const { parseContext, contextNote } = require('./context');
 const { stripTags } = require('./parse');
 const { CHAT_TOOLS, runTool } = require('./tools');
 const { runVerkooppuntKaart } = require('./verkooppunten');
-const { roundGeo, runChat, runWithTools, buildChatContext, videoNote } = require('./chat');
+const { roundGeo, runChat, runWithTools, buildChatContext, videoNote, GEEN_VIDEO_NOTE } = require('./chat');
 const { productsInText } = require('./producten');
 const { searchContext, relevantVideos, siteBase } = require('./kennis');
 const { parseDiagnose, buildRagQuery, unclearReply, nietHoutReply, buildAnalysisPrompt,
-  buildDiagnosePrompt, containsDistressSignal, distressReply, analyseFoutReply, analyseFases, isMauerMaterial, mauerHinweis, videoQuery } = require('./image-diagnose');
+  buildDiagnosePrompt, containsDistressSignal, distressReply, analyseFoutReply, analyseFases, isMauerMaterial, mauerHinweis, videoQuery, geenSchadeReply, kiesFotoVideos } = require('./image-diagnose');
+
+// Foto-antwoord: geen zin over de video's in de tekst; de kaartjes staan eronder.
+const fotoVideoNote = (videos) => (videos && videos.length ? FOTO_VIDEO_REGEL : GEEN_VIDEO_NOTE);
 const { startKeepAlive } = require('./keepalive');
 
 const MAX_TOOL_ROUNDS = 4;
@@ -395,7 +398,14 @@ app.post('/api/analyze-image', async (req, res) => {
 
     // Geen hout (steen/metselwerk/beton/metaal/...): buiten scope, geen gok.
     if (diagnose && !diagnose.isHout && !isMauerMaterial(diagnose.materiaal)) {
-      const reply = nietHoutReply(diagnose);
+      const reply = nietHoutReply(diagnose, images.length);
+      persistPhoto(reply);
+      return res.json({ content: reply, flow: null, productIds: [], products: [], usage: null });
+    }
+
+    // Scherpe foto zonder zichtbare beschadiging: eerlijk zeggen, niets verzinnen.
+    if (diagnose && diagnose.schadeZichtbaar === false) {
+      const reply = geenSchadeReply(images.length);
       persistPhoto(reply);
       return res.json({ content: reply, flow: null, productIds: [], products: [], usage: null });
     }
@@ -420,7 +430,7 @@ app.post('/api/analyze-image', async (req, res) => {
     if (kennisContext) system.push({ type: 'text', text: kennisContext });
     const siteNote = contextNote(parseContext(req.body.context));
     if (siteNote) system.push({ type: 'text', text: siteNote });
-    system.push({ type: 'text', text: videoNote(videos) });
+    system.push({ type: 'text', text: fotoVideoNote(videos) });
     system.push({ type: 'text', text: FOTO_LENGTE_REGEL }); // als laatste blok
 
     const { text: raw, usage } = await runWithTools(
@@ -440,7 +450,7 @@ app.post('/api/analyze-image', async (req, res) => {
     const text = stripMarkdown(getagd); // vangnet, zie src/model.js
 
     persistPhoto(text);
-    res.json({ content: text, flow, productIds, products: productsInText(text), videos, usage });
+    res.json({ content: text, flow, productIds, products: productsInText(text), videos: kiesFotoVideos(text, videos), usage });
   } catch (err) {
     console.error('Image analysis error:', err.message);
     if (err.status === 401) return res.status(502).json({ error: 'Invalid API key' });
@@ -559,7 +569,8 @@ app.post('/api/analyze-image/stream', async (req, res) => {
 
     const plan = analyseFases(diagnose);
     if (plan.route === 'unclear') { streamTekst(unclearReply(diagnose)); send({ done: true, wenselijkeFotos: [] }); logStraks(); return res.end(); }
-    if (plan.route === 'niethout') { streamTekst(nietHoutReply(diagnose)); send({ done: true, wenselijkeFotos: [] }); logStraks(); return res.end(); }
+    if (plan.route === 'niethout') { streamTekst(nietHoutReply(diagnose, images.length)); send({ done: true, wenselijkeFotos: [] }); logStraks(); return res.end(); }
+    if (plan.route === 'geenschade') { streamTekst(geenSchadeReply(images.length)); send({ done: true, wenselijkeFotos: [] }); logStraks(); return res.end(); }
     if (plan.route === 'product') {
       // Productvraag: gewone assistent plus kennisbank-context, in één antwoord.
       const { system } = buildChatContext(caption || 'EAZYFIX Produkt', { context: parseContext(req.body.context) });
@@ -598,7 +609,7 @@ app.post('/api/analyze-image/stream', async (req, res) => {
     const siteNote = contextNote(parseContext(req.body.context));
     if (siteNote) system.push({ type: 'text', text: siteNote });
     if (req.body.keuzes === true) system.push({ type: 'text', text: KEUZE_REGEL }); // nur Webchat
-    system.push({ type: 'text', text: videoNote(videos) });
+    system.push({ type: 'text', text: fotoVideoNote(videos) });
     system.push({ type: 'text', text: FOTO_LENGTE_REGEL }); // als laatste blok
 
     let convo = [...priorMessages, { role: 'user', content: [...imageBlocks, { type: 'text', text: promptText + hint }] }];
@@ -651,7 +662,7 @@ app.post('/api/analyze-image/stream', async (req, res) => {
     // Geef flow/productIds/products mee in het slot, net als de niet-streaming
     // /api/analyze-image, zodat de app de productaanbevelingen en de flow-knop ook
     // na een streaming-analyse toont.
-    send({ done: true, geanalyseerd: true, wenselijkeFotos: [], flow, productIds, products: productsInText(cleaned), videos });
+    send({ done: true, geanalyseerd: true, wenselijkeFotos: [], flow, productIds, products: productsInText(cleaned), videos: kiesFotoVideos(cleaned, videos) });
     logStraks();
     res.end();
   } catch (err) {

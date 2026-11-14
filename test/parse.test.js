@@ -51,3 +51,12 @@ test('niet-string invoer geeft veilige lege uitkomst', () => {
   assert.equal(r.flow, null);
   assert.deepEqual(r.productIds, []);
 });
+
+// Port eazyfix-bot, review 14-11-2026: knopjesmarker na de tags.
+test('tags gevolgd door de knopjesmarker worden toch weggehaald en uitgelezen', () => {
+  const r = stripTags('Geht es weiter?\n\nPRODUCTS: 1,5\nFLOW: houtrot\n⟦KEUZE: Ja | Nein⟧');
+  assert.strictEqual(r.flow, 'houtrot');
+  assert.deepStrictEqual(r.productIds, ['1', '5']);
+  assert.doesNotMatch(r.text, /PRODUCTS|FLOW/);
+  assert.match(r.text, /⟦KEUZE: Ja \| Nein⟧$/);
+});

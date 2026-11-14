@@ -1848,7 +1848,8 @@
 
       // Voortgangskaartje (review design punt 2): verwachting, balk en de vier stappen.
       // Alle stappen staan er meteen; ze worden actief en klaar zodra het event binnenkomt.
-      const orde = ['foto', 'schade', 'kennisbank', 'advies'];
+      // Drie stappen: 'kennisbank' en 'advies' komen op hetzelfde moment (port eazyfix-bot 14-11).
+      const orde = ['foto', 'schade', 'advies'];
       const kaart = document.createElement('div');
       kaart.className = 'fotokaart';
       kaart.setAttribute('role', 'status');
@@ -1884,7 +1885,7 @@
         });
         stapEls[phase].className = 'stap actief';
         stapEls[phase].querySelector('.mark').innerHTML = actiefMark;
-        balk.style.width = Math.min(92, (n + 1) * 25) + '%';
+        balk.style.width = Math.min(92, (n + 1) * 31) + '%';
         scrollLog();
       }
 

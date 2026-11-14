@@ -425,9 +425,9 @@ test('review 11-11-2026 (port eazyfix-bot 66ea2b4): kurz, keine Wiederholung, Pr
   assert.match(eine('- Garantie: auf EAZYFIX®'), /"rechne nicht damit" ist verboten/);
   assert.match(eine('- Erfinde NIEMALS etwas und rate NIEMALS.'), /keine eigenen Tests, Tricks oder Faustregeln/);
   assert.match(BASE_SYSTEM_PROMPT, /einleitende Zeile, die mit einem Doppelpunkt endet/);
-  const foto = IMAGE_ANALYSIS_PROMPT.split('\n').filter((x) => x.startsWith('- LÄNGE (Pflicht'));
+  // Sinds 14-11-2026 staat de lengte alleen nog in FOTO_LENGTE_REGEL (laatste systeemblok).
+  const foto = IMAGE_ANALYSIS_PROMPT.split('\n').filter((x) => x.startsWith('- Warm und fachkundig, aber kurz: Aufbau und Länge'));
   assert.equal(foto.length, 1);
-  assert.match(foto[0], /110 Wörter[\s\S]*mehr als 140[\s\S]*Schweregradwort/);
   assert.doesNotMatch(IMAGE_ANALYSIS_PROMPT, /250 bis 300 Wörter/);
 });
 
@@ -493,7 +493,23 @@ test('review DE: naam, Anrede, Rücksendung, Sets, Fräsrand, Foto-Abschluss, Ma
 
 test('foto: lengteregel gaat als laatste systeemblok mee (port eazyfix-bot FOTO_LENGTE_REGEL)', () => {
   const { FOTO_LENGTE_REGEL } = require('../src/persona');
-  assert.match(FOTO_LENGTE_REGEL, /höchstens 140 Wörter[\s\S]*Schweregradwort/);
+  assert.match(FOTO_LENGTE_REGEL, /höchstens 70 Wörter[\s\S]*Schweregradwort/);
+  assert.match(FOTO_LENGTE_REGEL, /Holzfäule Starterset/);
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'index.js'), 'utf8');
-  assert.equal((src.match(/system\.push\(\{ type: 'text', text: videoNote\(videos\) \}\);\n    system\.push\(\{ type: 'text', text: FOTO_LENGTE_REGEL \}\);/g) || []).length, 2);
+  assert.equal((src.match(/system\.push\(\{ type: 'text', text: fotoVideoNote\(videos\) \}\);\n    system\.push\(\{ type: 'text', text: FOTO_LENGTE_REGEL \}\);/g) || []).length, 2);
+});
+
+// Port eazyfix-bot, review foto-analyse 14-11-2026.
+test('fotoregels: Lackschaden ist keine Fäule, Heimwerker geht vor, einfache Sprache, keine Tragend-Aussage', () => {
+  const { KEUZE_REGEL, FOTO_VIDEO_REGEL, IMAGE_DIAGNOSE_PROMPT: DIAG } = require('../src/persona');
+  for (const kop of ['NUR LACKSCHADEN IST NOCH KEINE HOLZFÄULE', 'KEINEN SCHADEN SEHEN IST AUCH EINE ANTWORT', 'WAS DER HEIMWERKER SCHON GESAGT HAT, GILT', 'EINFACHE SPRACHE', 'GANZES BAUTEIL VERFAULT']) {
+    assert.strictEqual(IMAGE_ANALYSIS_PROMPT.split('\n- ' + kop).length, 2, kop);
+  }
+  assert.doesNotMatch(IMAGE_ANALYSIS_PROMPT, /4 bis 6 Schritten/);
+  assert.doesNotMatch(IMAGE_ANALYSIS_PROMPT, /ziel auf etwa 110 Wörter/);
+  assert.match(IMAGE_ANALYSIS_PROMPT, /Triff NIEMALS eine Aussage darüber, ob ein Bauteil tragend oder konstruktiv ist/);
+  assert.match(KEUZE_REGEL, /VOR diese beiden Zeilen/);
+  assert.match(FOTO_VIDEO_REGEL, /KEINEN Satz/);
+  assert.match(DIAG, /"schade_zichtbaar"/);
+  assert.match(DIAG, /beurteile jedes Foto für sich/);
 });

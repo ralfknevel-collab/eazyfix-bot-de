@@ -65,6 +65,7 @@ test('nietHoutReply benoemt Holzreparatur en het materiaal, geen em-streepje', (
 test('nietHoutReply werkt zonder materiaal', () => {
   const r = nietHoutReply({ materiaal: '' });
   assert.match(r, /Holzreparatur/i);
+  assert.match(nietHoutReply({ materiaal: 'Glas' }, 2), /^Auf deinen Fotos sehe ich Glas und kein Holz\./);
 });
 
 test('parseDiagnose leest kaal JSON', () => {
@@ -247,4 +248,24 @@ test('analyseFoutReply meldt een storing en vraagt niet om een beter foto', () =
   assert.doesNotMatch(r, /schärfer|scharfes Foto/i);
   assert.notStrictEqual(r, unclearReply(null));
   assert.doesNotMatch(r, /—|–/);
+});
+
+// Port eazyfix-bot, review foto-analyse 14-11-2026.
+test('geen schade: veld schade_zichtbaar, standaard true, eigen route en vast antwoord', () => {
+  const { geenSchadeReply, kiesFotoVideos } = require('../src/image-diagnose');
+  const basis = '"is_hout": true, "materiaal": "Holz", "duidelijk": true, "reden_onduidelijk": "", "schade_type": "anderes", "ernst": "licht", "zoektermen": []';
+  assert.strictEqual(parseDiagnose(`{${basis}}`).schadeZichtbaar, true);
+  const heil = parseDiagnose(`{${basis}, "schade_zichtbaar": false}`);
+  assert.deepStrictEqual(analyseFases(heil), { fases: ['foto', 'schade'], route: 'geenschade' });
+  assert.strictEqual(analyseFases({ ...heil, duidelijk: false }).route, 'unclear');
+  assert.match(geenSchadeReply(), /^Auf diesem Foto sehe ich keinen Schaden\./);
+  assert.match(geenSchadeReply(2), /^Auf deinen Fotos sehe ich keinen Schaden\./);
+  const v = [{ title: 'Holzfäule in einer Tür reparieren' }];
+  assert.deepStrictEqual(kiesFotoVideos('Stich hinein. Ist das Holz weich oder hart?', v), []);
+  assert.deepStrictEqual(kiesFotoVideos('Fäule.\n\n1. Fräsen.\n2. Füllen.', v), v);
+});
+
+test('unclearReply: geen dubbele punt aan het eind van de reden', () => {
+  const r = unclearReply({ redenOnduidelijk: 'das Foto ist unscharf.' });
+  assert.match(r, /sehen: das Foto ist unscharf\. Schickst du noch eins\?/);
 });

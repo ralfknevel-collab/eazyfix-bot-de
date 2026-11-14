@@ -52,3 +52,9 @@ test('ontkenning direct vóór de productnaam telt niet; het geadviseerde produc
   assert.equal(ok.length, 1);
   assert.match(ok[0].name, /Feinspachtel/);
 });
+
+// Port eazyfix-bot, review 14-11-2026.
+test('gereedschap wijkt voor een Spachtelmasse of set die ook genoemd wordt', () => {
+  const r = productsInText('Fräse das faule Holz mit dem EAZYFIX® Holzfäule Fräser weg und fülle mit der EAZYFIX® Premium Holzspachtelmasse.');
+  assert.match(r[0].name, /Holzspachtelmasse/);
+});

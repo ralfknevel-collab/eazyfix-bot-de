@@ -32,7 +32,7 @@ test('scrollen: de chat schuift nooit vanzelf omhoog, niet voorbij het begin van
 
 test('foto (M1): na het laden van de foto en bij elke stap opnieuw schuiven; voortgangskaartje met verwachting', () => {
   assert.match(html, /img\.onload = \(\) => \{ URL\.revokeObjectURL\(img\.src\); scrollLog\(\); \};/);
-  assert.match(fn('sendPhoto'), /balk\.style\.width = Math\.min\(92, \(n \+ 1\) \* 25\) \+ '%';\n\s+scrollLog\(\);/);
+  assert.match(fn('sendPhoto'), /balk\.style\.width = Math\.min\(92, \(n \+ 1\) \* 31\) \+ '%';\n\s+scrollLog\(\);/);
   assert.match(html, /kaart\.setAttribute\('role', 'status'\);/);
   assert.match(html, /max-width: 200px; height: auto; max-height: 180px;/);
   for (const t of Object.values(TEKSTEN)) assert.ok(t.fotoKop && /20/.test(t.fotoDuur));
