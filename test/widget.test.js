@@ -92,6 +92,6 @@ test('widget: fullscreen-knop volgt de stand van de website en luistert alleen n
   assert.match(h, /d\.source !== 'eazyfix-site' \|\| d\.type !== 'state'/);
   assert.match(h, /e\.source !== window\.parent/);
   assert.match(h, /classList\.toggle\('kan-groot', d\.canExpand === true\)/);
-  for (const o of ['https://www.eazy-fix.nl', 'https://www.eazy-fix.de', 'https://eazyfix.jkc-dev.nl']) assert.ok(h.includes(`'${o}'`), o);
+  for (const o of ['https://www.eazy-fix.nl', 'https://www.eazy-fix.de', 'https://www.eazy-fix.at', 'https://eazy-fix.at', 'https://eazyfix.jkc-dev.nl']) assert.ok(h.includes(`'${o}'`), o);
   for (const t of ['Volledig scherm', 'Full screen', 'Vollbild']) assert.ok(h.includes(`groter: '${t}'`), t);
 });

@@ -13,7 +13,7 @@
 //
 // De Duitse chat komt als iframe in de Duitse site onder eazy-fix.nl/de (JKC). De
 // standaardlijst bevat de eigen Render-host, eazy-fix.nl (daar staat /de/), de oude
-// eazy-fix.de en de testomgeving van JKC. Overschrijfbaar via ALLOWED_ORIGIN.
+// eazy-fix.de, de Oostenrijkse eazy-fix.at en de testomgeving van JKC. Overschrijfbaar via ALLOWED_ORIGIN.
 const rateLimit = require('express-rate-limit');
 
 const DEFAULT_ORIGINS = [
@@ -22,6 +22,8 @@ const DEFAULT_ORIGINS = [
   'https://eazy-fix.nl',
   'https://www.eazy-fix.de',
   'https://eazy-fix.de',
+  'https://www.eazy-fix.at', // Oostenrijkse site, zelfde Duitse chat (JKC 19-11-2026)
+  'https://eazy-fix.at',
   'https://eazyfix.jkc-dev.nl', // testomgeving nieuwe site (JKC Media)
 ];
 

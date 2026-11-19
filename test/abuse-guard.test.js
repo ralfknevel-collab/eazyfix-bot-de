@@ -24,6 +24,8 @@ test('parseAllowedOrigins: leeg -> standaardlijst (Render-host, eazy-fix.de), li
     'https://eazy-fix.nl',
     'https://www.eazy-fix.de',
     'https://eazy-fix.de',
+    'https://www.eazy-fix.at',
+    'https://eazy-fix.at',
     'https://eazyfix.jkc-dev.nl',
   ]);
 });
@@ -34,6 +36,9 @@ test('originAllowed: geen origin, eigen hosts en localhost mogen; vreemde en loo
   assert.equal(originAllowed('', allowed), true);
   assert.equal(originAllowed('https://eazyfix-bot-de.onrender.com', allowed), true);
   assert.equal(originAllowed('https://www.eazy-fix.de', allowed), true);
+  assert.equal(originAllowed('https://www.eazy-fix.at', allowed), true, 'Oostenrijkse site');
+  assert.equal(originAllowed('https://eazy-fix.at', allowed), true);
+  assert.equal(originAllowed('https://eazy-fix.at.evil.example', allowed), false, 'lookalike .at');
   assert.equal(originAllowed('http://localhost:3001', allowed), true);
   assert.equal(originAllowed('http://127.0.0.1:8080', allowed), true);
   assert.equal(originAllowed('https://evil.example', allowed), false);
