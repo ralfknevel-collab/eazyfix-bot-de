@@ -1,32 +1,36 @@
-// Mailchimp-koppeling voor het gegevensformulier in de Duitse chat (port eazyfix-bot,
-// november 2026). Lijsten volgens Nina (Teams, 11-11-2026):
-// Vinkje 1 (toestemming verwerken, verplicht) -> dezelfde lijst "AI Chat" als NL, met
-//   het label "Land: DE" (plus "AI-chat", en "Marketing akkoord" bij vinkje 2).
-// Vinkje 2 (nieuwsbrief, optioneel) -> "Eazyfix Newsletter [de]", met het veld
-//   Landcode (COUNTRY) = DE en de labels "Bron: AI-chat" en "Land: DE".
-// Een bestaand lid wordt niet opnieuw aangemeld of afgemeld (status_if_new).
+// Mailchimp-koppeling voor het gegevensformulier in de chat.
 //
-// Dubbele opt-in alleen voor de nieuwsbrief (besluit Nina, 11-11-2026, zoals NL): de
-// nieuwsbrieflijst krijgt "pending" (eerst de bevestigingsmail), AI Chat "subscribed".
+// Sinds 4-12-2026 (verzoek Nina en JKC, mail 4-12-2026): alle contacten uit de chat gaan
+// naar één lijst, "EAZYFIX Eindgebruikers" (ea313175e2), in plaats van de aparte lijsten
+// "AI Chat" en de nieuwsbrieflijsten.
+// - Labels (tags): "AI Chat" en "Land DE".
+// - Veld TAAL = "DE": de nieuwsbrieven gaan per taal via de segmenten Taal NL en
+//   Taal DE, die op dit veld zijn gebaseerd.
+// - Nieuwsbriefvinkje aan: status "pending". Op deze lijst staat dubbele opt-in aan, dus
+//   Mailchimp stuurt eerst een bevestigingsmail en zet het contact na de klik op
+//   "Subscribed". Een bestaand contact dat al "subscribed" (of al "pending") is, blijft zo;
+//   een eerder afgemeld contact krijgt opnieuw de bevestigingsmail.
+// - Nieuwsbriefvinkje uit: "unsubscribed", maar alleen voor een nieuw contact
+//   (status_if_new). Wie al ingeschreven is, wordt niet afgemeld.
 //
-// Instellingen: MAILCHIMP_API_KEY (eindigt op "-usNN"; zelfde account als NL),
-// MAILCHIMP_LIST_AICHAT en MAILCHIMP_LIST_NIEUWSBRIEF (standaard de lijsten hieronder).
+// Instellingen: MAILCHIMP_API_KEY (verplicht, eindigt op "-usNN") en MAILCHIMP_LIST
+// (standaard EAZYFIX Eindgebruikers).
 
 const crypto = require('node:crypto');
 
-const LIJST_AICHAT = 'c53276f7d7'; // AI Chat (gedeeld met NL, label Land: DE)
-const LIJST_NIEUWSBRIEF = '265659b591'; // Eazyfix Newsletter [de]
-const TAG = 'AI-chat';
-const TAG_MARKETING = 'Marketing akkoord';
-const TAG_BRON = 'Bron: AI-chat';
-const TAG_LAND = 'Land: DE';
+const LIJST = 'ea313175e2'; // EAZYFIX Eindgebruikers
+const LAND = 'DE';
+const TAG = 'AI Chat';
+const TAG_LAND = 'Land ' + LAND;
+const STATUS_NIEUWSBRIEF = 'pending';
+const STATUS_GEEN_NIEUWSBRIEF = 'unsubscribed';
 
 function mailchimpEnabled(env = process.env) {
   return /^[0-9a-f]{32}-us\d+$/.test(env.MAILCHIMP_API_KEY || '');
 }
 
-function lijsten(env = process.env) {
-  return { aichat: env.MAILCHIMP_LIST_AICHAT || LIJST_AICHAT, nieuwsbrief: env.MAILCHIMP_LIST_NIEUWSBRIEF || LIJST_NIEUWSBRIEF };
+function lijst(env = process.env) {
+  return env.MAILCHIMP_LIST || LIJST;
 }
 
 function splitsNaam(naam) {
@@ -34,21 +38,23 @@ function splitsNaam(naam) {
   return { FNAME: delen[0] || '', LNAME: delen.slice(1).join(' ') };
 }
 
-// Welke lijsten en velden bij een inschrijving horen. Pure functie (testbaar).
-const STATUS_AICHAT = 'subscribed';
-const STATUS_NIEUWSBRIEF = 'pending';
-
-function bouwAanmeldingen(row, env = process.env) {
-  const l = lijsten(env);
+// Wat er voor één inschrijving naar Mailchimp gaat. Pure functie (testbaar).
+function bouwAanmelding(row, env = process.env) {
   const { FNAME, LNAME } = splitsNaam(row.naam);
-  const marketing = row.nieuwsbrief === true;
-  const uit = [{ lijst: l.aichat, status: STATUS_AICHAT, merge_fields: { FNAME, LNAME }, tags: marketing ? [TAG, TAG_LAND, TAG_MARKETING] : [TAG, TAG_LAND] }];
-  // Velden van "Eazyfix Newsletter [de]": Vorname, Nachname, Privacy (MMERGE5) en
-  // Landcode (COUNTRY).
-  if (marketing && l.nieuwsbrief) {
-    uit.push({ lijst: l.nieuwsbrief, status: STATUS_NIEUWSBRIEF, merge_fields: { FNAME, LNAME, MMERGE5: 'ja (AI-chat)', COUNTRY: 'DE' }, tags: [TAG_BRON, TAG_LAND] });
-  }
-  return uit;
+  const nieuwsbrief = row.nieuwsbrief === true;
+  return {
+    lijst: lijst(env),
+    nieuwsbrief,
+    status_if_new: nieuwsbrief ? STATUS_NIEUWSBRIEF : STATUS_GEEN_NIEUWSBRIEF,
+    merge_fields: { FNAME, LNAME, TAAL: LAND },
+    tags: [TAG, TAG_LAND],
+  };
+}
+
+// Moet een BESTAAND contact opnieuw de bevestigingsmail krijgen? Alleen met het
+// nieuwsbriefvinkje en als het nu niet al ingeschreven of in afwachting is.
+function heraanmelden(nieuwsbrief, huidigeStatus) {
+  return nieuwsbrief === true && !!huidigeStatus && huidigeStatus !== 'subscribed' && huidigeStatus !== 'pending';
 }
 
 function subscriberHash(email) {
@@ -73,19 +79,29 @@ async function mcFetch(pad, opts, env = process.env) {
   return res;
 }
 
-// Zet één inschrijving in Mailchimp. Gooit bij een fout; de aanroeper logt die.
-async function syncLead(row, env = process.env) {
-  const hash = subscriberHash(row.email);
-  for (const a of bouwAanmeldingen(row, env)) {
-    await mcFetch(`/lists/${a.lijst}/members/${hash}`, {
-      method: 'PUT',
-      body: JSON.stringify({ email_address: row.email, status_if_new: a.status, merge_fields: a.merge_fields }),
-    }, env);
-    await mcFetch(`/lists/${a.lijst}/members/${hash}/tags`, {
-      method: 'POST',
-      body: JSON.stringify({ tags: a.tags.map((name) => ({ name, status: 'active' })) }),
-    }, env);
+// Huidige status van een contact, of null als het nog niet op de lijst staat.
+async function huidigeStatus(lijstId, hash, env) {
+  try {
+    const res = await mcFetch(`/lists/${lijstId}/members/${hash}?fields=status`, { method: 'GET' }, env);
+    const j = await res.json();
+    return j.status || null;
+  } catch (e) {
+    if (e.status === 404) return null;
+    throw e;
   }
 }
 
-module.exports = { STATUS_AICHAT, STATUS_NIEUWSBRIEF, mailchimpEnabled, lijsten, splitsNaam, bouwAanmeldingen, subscriberHash, syncLead, LIJST_AICHAT, LIJST_NIEUWSBRIEF, TAG, TAG_MARKETING, TAG_BRON, TAG_LAND };
+// Zet één inschrijving in Mailchimp. Gooit bij een fout; de aanroeper logt die.
+async function syncLead(row, env = process.env) {
+  const hash = subscriberHash(row.email);
+  const a = bouwAanmelding(row, env);
+  const body = { email_address: row.email, status_if_new: a.status_if_new, merge_fields: a.merge_fields };
+  if (a.nieuwsbrief && heraanmelden(true, await huidigeStatus(a.lijst, hash, env))) body.status = STATUS_NIEUWSBRIEF;
+  await mcFetch(`/lists/${a.lijst}/members/${hash}`, { method: 'PUT', body: JSON.stringify(body) }, env);
+  await mcFetch(`/lists/${a.lijst}/members/${hash}/tags`, {
+    method: 'POST',
+    body: JSON.stringify({ tags: a.tags.map((name) => ({ name, status: 'active' })) }),
+  }, env);
+}
+
+module.exports = { LIJST, LAND, TAG, TAG_LAND, STATUS_NIEUWSBRIEF, STATUS_GEEN_NIEUWSBRIEF, mailchimpEnabled, lijst, splitsNaam, bouwAanmelding, heraanmelden, subscriberHash, syncLead };
